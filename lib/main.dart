@@ -2,14 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-final server = InAppLocalhostServer(documentRoot: 'assets/web');
-void main() async { 
-  await server.start();
+import 'dart:convert';
+
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: Brightness.dark,
+  ));
+
   runApp(const MyApp());
 }
 
-// ✅ 顶层 MaterialApp
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
@@ -36,10 +42,11 @@ class _SimpleBrowserAppState extends State<SimpleBrowserApp> {
   int _currentIndex = 0;
   String _selectedText = "";
 
-  String _homeUrl = "http://localhost:8080";
+  // 第一个 WebView 主页加载本地 React SPA
+  String _homeAsset = "assets/web/index.html";
+
   String _aiService = "ChatGPT";
   String _dictionary = "Bing.com";
-  String _favorate = "http://localhost:8080";
 
   final Map<String, String> _aiUrls = {
     "ChatGPT": "https://chat.openai.com",
@@ -53,248 +60,249 @@ class _SimpleBrowserAppState extends State<SimpleBrowserApp> {
     "Bing.cn": "https://www.bing.cn/dict/search?q=",
     "Cambridge": "https://dictionary.cambridge.org/dictionary/english/",
   };
-  Future<void> saveHistory(url) async {
-    final prefs = await SharedPreferences.getInstance();  
+
+  // ---------------- 保存与加载历史 ----------------
+  Future<void> saveHistory(String url) async {
+    print(url);
+    final prefs = await SharedPreferences.getInstance();
     await prefs.setString('webview_history_url', url);
   }
 
   Future<String> loadHistory() async {
-    final prefs = await SharedPreferences.getInstance();   
-      final url = prefs.getString('webview_history_url') ?? "http://localhost:8080";
-      
-      return url;
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString('webview_history_url') ?? "";
   }
-  // @override
-  // void initState() {
-  //   super.initState();
 
-  //   // 启动异步任务
-  //   _initHomeUrl();
-  // }
+
 
   Future<void> _initHomeUrl() async {
     final url = await loadHistory();
-    _homeUrl = url;
+    
     setState(() {
-      _homeUrl = url;
+      _homeAsset = url;
     });
     // _controllers[0]?.loadUrl(urlRequest: URLRequest(url: WebUri(url)));
   }
-  
-  Future<bool> _showExitDialog() async {
-  final result = await showDialog<bool>(
-    context: context,
-    builder: (BuildContext context) {
-      return AlertDialog(
-        backgroundColor: Colors.grey[900],
-        title: const Text("确认退出",
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-        content: const Text("是否要退出应用？",
-            style: TextStyle(color: Colors.white70)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text("取消", style: TextStyle(color: Colors.white70)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text("退出", style: TextStyle(color: Colors.redAccent)),
-          ),
-        ],
-      );
-    },
-  );
-
-  return result ?? false; // 未选择时默认为不退出
-}
-  Future<void> _longPress(int index) async{
-    final controller = _controllers[index];
-    if (controller != null && await controller.canGoForward()) {
-      controller.goForward();
-      return;
-    }
+   @override
+  void initState() {
+    super.initState();
+    print("initState");
+    // 启动异步任务
+    _initHomeUrl();
   }
-  Widget build1(BuildContext context) {
-    print("BUILD1:"+_homeUrl);
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: Stack(
-        children: [
-          // ---------------- 主体 WebView ----------------
-          IndexedStack(
-            index: _currentIndex,
-            children: List.generate(3, (index) {
-              final urls = [
-                _homeUrl,
-                _aiUrls[_aiService]!,
-                "${_dictUrls[_dictionary]}example"
-              ];
-              return InAppWebView(
-                initialUrlRequest: URLRequest(url: WebUri(urls[index])),
-                initialSettings: InAppWebViewSettings(
-                //   transparentBackground: true,
-                  mediaPlaybackRequiresUserGesture: false,
-                  useHybridComposition: true,
-                  supportZoom: true,          // ✅ 允许缩放
-                ),
-                onWebViewCreated: (controller) async{
-                  
-                  _controllers[index] = controller;
-                  if (index == 0) {
-                    
-                    controller.addJavaScriptHandler(
-                      handlerName: "textSelected",
-                      callback: (args) {
-                        final text = args.isNotEmpty ? args[0] : "";
-                        if (text is String && text.isNotEmpty) {
-                          setState(() => _selectedText = text);
-                        }
-                        return null;
-                      },
-                    );
+  Future<bool> _showExitDialog() async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          backgroundColor: Colors.grey[900],
+          title: const Text("确认退出",
+              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          content: const Text("是否要退出应用？",
+              style: TextStyle(color: Colors.white70)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text("取消", style: TextStyle(color: Colors.white70)),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text("退出", style: TextStyle(color: Colors.redAccent)),
+            ),
+          ],
+        );
+      },
+    );
+
+    return result ?? false;
+  }
+  
+  Future<void> _longPress(int index) async {
+  final _index = index == -1 ? 0 : index;
+
+  // 防止越界
+  if (_index < 0 || _index >= _controllers.length) return;
+
+  final InAppWebViewController? controller = _controllers[_index];
+  if (controller == null) return; // 防止未初始化的情况
+
+  // 当 index == -1 时切换到本地网页
+  if (index == -1) {
+    // await switchToLocal(controller);
+    await controller.loadFile(assetFilePath: "assets/web/index.html");
+    return;
+  }
+
+  // 其他情况：前进网页
+  if (await controller.canGoForward()) {
+    controller.goForward();
+  }
+}
+
+
+  // ---------------- WebView 构建 ----------------
+  Widget buildWebView() {
+    return IndexedStack(
+      index: _currentIndex,
+      children: List.generate(3, (index) {
+        final urls = [
+          _homeAsset, // 第一个 WebView 加载本地 React SPA
+          _aiUrls[_aiService]!,
+          "${_dictUrls[_dictionary]}example"
+        ];
+
+        return InAppWebView(
+          initialFile: index == 0 ? urls[0] : null,
+          initialUrlRequest: index != 0
+              ? URLRequest(url: WebUri(urls[index]))
+              : null,
+          initialSettings: InAppWebViewSettings(
+            javaScriptEnabled: true,
+            mediaPlaybackRequiresUserGesture: false,
+            useHybridComposition: true,
+            supportZoom: true,            
+            allowFileAccess: true,
+            // allowContentAccess: true,
+          ),
+          onWebViewCreated: (controller) async {
+            _controllers[index] = controller;
+
+            if (index == 0) {
+              // 第一个 WebView 与 React SPA 通信
+              controller.addJavaScriptHandler(
+                handlerName: "textSelected",
+                callback: (args) {
+                  final text = args.isNotEmpty ? args[0] : "";
+                  if (text is String && text.isNotEmpty) {
+                    setState(() => _selectedText = text);
                   }
-                   _controllers[index] = controller;
-                  if (index == 0) {
-                    final url = await loadHistory();
-                    await controller.loadUrl(urlRequest: URLRequest(url: WebUri(url)));
-                  }
-                },
-                onLoadStop: (controller, url) async {
-                  if (index == 0) {
-                    await controller.evaluateJavascript(source: """
-                      document.addEventListener('selectionchange', function() {
-                        var sel = window.getSelection().toString();
-                        if (sel.length > 0) {
-                          window.flutter_inappwebview.callHandler('textSelected', sel);
-                        }
-                      });
-                    """);
-                    
-                    
-                    await saveHistory(url.toString());
-                    setState(() {                       
-                        _homeUrl = url.toString();
-                    });  
-                    
-                    
-                  }                 
-                  
-                },
-                onLoadError: (controller, url, code, message) {
-                  print("❌ WebView load error: $message");
-                },
-                onConsoleMessage: (controller, consoleMessage) {
-                  print("🪶 JS Console: ${consoleMessage.message}");
-                },
-                onLoadHttpError: (controller, url, statusCode, description) {
-                  print("⚠️ HTTP error [$statusCode]: $description");
+                  return null;
                 },
               );
-            }),
-          ),
+            } else {
+              await controller.loadUrl(
+                  urlRequest: URLRequest(url: WebUri(urls[index])));
+            }
+          },
+          onLoadStop: (controller, url) async {
+            if (index == 0 && url != null) {
+              // 保存历史记录
+              await saveHistory(url.toString());
+              setState(() {
+                _selectedText = _selectedText; // 可选刷新
+              });
 
-          // ---------------- 左侧纵向浮动按钮 ----------------
-          Positioned(
-            top: 100,
-            left: 8,
-            child: Column(
-              children: [
-                FloatingActionButton(
-                  heroTag: "menu",
-                  mini: true,
-                  backgroundColor: Color.fromARGB(200, 66, 66, 66), // ✅ 半透明黑
-                  child: const Icon(Icons.menu),
-                  tooltip: "设置",
-                  onPressed: () => _showSettingsDialog(context),
+              // 添加文本选择监听
+              await controller.evaluateJavascript(source: """
+                document.addEventListener('selectionchange', function() {
+                  var sel = window.getSelection().toString();
+                  if (sel.length > 0) {
+                    window.flutter_inappwebview.callHandler('textSelected', sel);
+                  }
+                });
+              """);
+            }
+          },
+          onConsoleMessage: (controller, consoleMessage) {
+            print("🪶 JS Console: ${consoleMessage.message}");
+          },
+        );
+      }),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return WillPopScope(
+      onWillPop: () async {
+        final controller = _controllers[_currentIndex];
+        if (controller != null && await controller.canGoBack()) {
+          controller.goBack();
+          return false;
+        }
+
+        if (_currentIndex != 0) {
+          setState(() => _currentIndex = 0);
+          return false;
+        }
+
+        final shouldExit = await _showExitDialog();
+        if (shouldExit) SystemNavigator.pop();
+        return false;
+      },
+      child: SafeArea(
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          body: Stack(
+            children: [
+              buildWebView(),
+
+              // 左侧纵向浮动按钮
+              Positioned(
+                top: 100,
+                left: 8,
+                child: Column(
+                  children: [
+                    GestureDetector(
+                      onLongPress: () => _longPress(-1),
+                      child:FloatingActionButton(
+                      heroTag: "menu",
+                      mini: true,
+                      backgroundColor: const Color.fromARGB(200, 66, 66, 66),
+                      child: const Icon(Icons.menu),                    
+                      onPressed: () => _showSettingsDialog(context),
+                    )),
+                    const SizedBox(height: 12),
+                    GestureDetector(
+                      onLongPress: () => _longPress(0),
+                      child: FloatingActionButton(
+                        heroTag: "browser",
+                        mini: true,
+                        backgroundColor: const Color.fromARGB(200, 66, 66, 66),
+                        child: const Icon(Icons.public),
+                        onPressed: () => setState(() => _currentIndex = 0),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    GestureDetector(
+                      onLongPress: () => _longPress(1),
+                      child: FloatingActionButton(
+                        heroTag: "chat",
+                        mini: true,
+                        backgroundColor: const Color.fromARGB(200, 66, 66, 66),
+                        child: const Icon(Icons.chat_bubble),
+                        onPressed: _openChatAndCopy,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    GestureDetector(
+                      onLongPress: () => _longPress(2),
+                      child: FloatingActionButton(
+                        heroTag: "dict",
+                        mini: true,
+                        backgroundColor: const Color.fromARGB(200, 66, 66, 66),
+                        child: const Icon(Icons.book),
+                        onPressed: _openBingDictWithSelection,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 12),
-                GestureDetector(
-                  onLongPress: () {
-                    _longPress(0);  
-                    // print("long press");                
-                  },
-                  child: FloatingActionButton(
-                    heroTag: "browser",
-                    mini: true,
-                    backgroundColor: const Color.fromARGB(200, 66, 66, 66),
-                    // tooltip: "浏览器",
-                    onPressed: () => setState(() {
-                      _currentIndex = 0;
-                    }),
-                    child: const Icon(Icons.public),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                GestureDetector(
-                  onLongPress: () {
-                    _longPress(1);  
-                    // print("long press");                
-                  },
-                  child:FloatingActionButton(
-                  heroTag: "chat",
-                  mini: true,
-                  backgroundColor: Color.fromARGB(200, 66, 66, 66), // ✅ 半透明黑
-                  child: const Icon(Icons.chat_bubble),
-                  // tooltip: "Chat",
-                  onPressed: () => _openChatAndCopy(),
-                )),
-                const SizedBox(height: 12),
-                GestureDetector(
-                  onLongPress: () {
-                    _longPress(2); 
-                    // print("long press");                 
-                  },
-                  child:FloatingActionButton(
-                  heroTag: "dict",
-                  mini: true,
-                  backgroundColor: Color.fromARGB(200, 66, 66, 66),
-                  child: const Icon(Icons.book),
-                  // tooltip: "词典",
-                  onPressed: () => _openBingDictWithSelection(),
-                )),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
-  @override
-  @override
-Widget build(BuildContext context) {
-  return PopScope(
-    canPop: false, // 阻止系统直接 pop
-    onPopInvoked: (didPop) async {
-      // 若 WebView 可以返回上一页，则优先回退网页
-      final controller = _controllers[_currentIndex];
-      if (controller != null && await controller.canGoBack()) {
-        controller.goBack();
-        return;
-      }
-
-      // 若当前不是主页，切回主页
-      if (_currentIndex != 0) {
-        setState(() => _currentIndex = 0);
-        return;
-      }
-
-      // 弹出退出确认对话框
-      final shouldExit = await _showExitDialog();
-      if (shouldExit && context.mounted) {
-        SystemNavigator.pop(); // 退出应用
-      }
-    },
-    child: build1(context),
-  );
-}
 
   // ---------------- 设置页 ----------------
   void _showSettingsDialog(BuildContext context) {
+    final TextEditingController searchCtrl = TextEditingController();
+    searchCtrl.text = "";
+   
     showDialog(
       context: context,
       builder: (_) {
-        final TextEditingController searchCtrl = TextEditingController();
-        searchCtrl.text = _homeUrl;
         return AlertDialog(
           backgroundColor: Colors.grey[900],
           title: const Text("⚙️ 应用设置",
@@ -340,9 +348,8 @@ Widget build(BuildContext context) {
                       setState(() {
                         _aiService = val;
                         _controllers[1]?.loadUrl(
-                          urlRequest: URLRequest(url: WebUri(_aiUrls[val]!)),
-                        );
-                      });                      
+                            urlRequest: URLRequest(url: WebUri(_aiUrls[val]!)));
+                      });
                     }
                   },
                 ),
@@ -376,15 +383,12 @@ Widget build(BuildContext context) {
 
   // ---------------- 搜索/网址加载 ----------------
   void _loadFromSearch(String text) {
-    if (text.trim().isEmpty) return;
-    String url;
-    if (text.startsWith("http")) {
-      url = text;
-    } else {
-      url = "https://www.google.com/search?q=${Uri.encodeComponent(text)}";
-    }
+    
+    String url = text.startsWith("http")
+        ? text
+        : "https://www.google.com/search?q=${Uri.encodeComponent(text)}";
+
     setState(() {
-      _homeUrl = url;
       _currentIndex = 0;
     });
     _controllers[0]?.loadUrl(urlRequest: URLRequest(url: WebUri(url)));
@@ -409,5 +413,4 @@ Widget build(BuildContext context) {
     _controllers[2]?.loadUrl(urlRequest: URLRequest(url: WebUri(dictUrl)));
     setState(() => _currentIndex = 2);
   }
-  
 }

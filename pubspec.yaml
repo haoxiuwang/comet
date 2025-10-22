@@ -16,8 +16,25 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.0+1
+version: 1.0.0+4
 
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icons/icon.png"
+  adaptive_icon_background: "#FFFFFF"   # 安卓自适应图标背景色，可改为你喜欢的颜色
+  adaptive_icon_foreground: "assets/icons/icon.png"
+flutter_native_splash:
+  color: "#FFFFFF"                   # 背景颜色
+  image: assets/images/splash_logo.png  # 图片路径
+  android: true
+  ios: true
+  web: false                         # 如果不需要 Web，可以设为 false
+  android_12:
+    image: assets/icons/logo.png
+    icon_background_color: "#FFFFFF"
+  fullscreen: false
+  branding: null
 environment:
   sdk: ^3.9.2
 
@@ -33,12 +50,16 @@ dependencies:
   shared_preferences: ^2.3.2  
   flutter_inappwebview: ^6.0.0
   clipboard: ^0.1.3
+  mime: ^1.0.5
+  
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
 
 dev_dependencies:
+  flutter_launcher_icons: "^0.13.0"
+  flutter_native_splash: ^2.4.0
   flutter_test:
     sdk: flutter
 
@@ -49,6 +70,7 @@ dev_dependencies:
   # rules and activating additional ones.
   flutter_lints: ^5.0.0
 
+
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 
@@ -56,6 +78,7 @@ dev_dependencies:
 flutter:
   assets:
       - assets/web/
+      - assets/web/assets/
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
   # the material Icons class.
@@ -91,3 +114,5 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+  
+
