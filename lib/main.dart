@@ -3,10 +3,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
-
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'dart:io';
+String ai = "";
+String dict = "";
 void main() async {
+ 
   WidgetsFlutterBinding.ensureInitialized();
-
+  final prefs = await SharedPreferences.getInstance();
+  ai = prefs.getString("ai") ?? "DeepSeek";
+  dict = prefs.getString("dict") ?? "Bing.cn";
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
@@ -45,8 +51,8 @@ class _SimpleBrowserAppState extends State<SimpleBrowserApp> {
   // 第一个 WebView 主页加载本地 React SPA
   String _homeAsset = "assets/web/index.html";
 
-  String _aiService = "ChatGPT";
-  String _dictionary = "Bing.com";
+  String _aiService = ai;//"DeepSeek";
+  String _dictionary = dict;//"Bing.cn";
 
   final Map<String, String> _aiUrls = {
     "ChatGPT": "https://chat.openai.com",
@@ -73,12 +79,33 @@ class _SimpleBrowserAppState extends State<SimpleBrowserApp> {
     return prefs.getString('webview_history_url') ?? "";
   }
 
+Future<void> readData() async {
+  final prefs = await SharedPreferences.getInstance();
 
+  // final username = prefs.getString('username') ?? '未知用户';
+  // final age = prefs.getInt('age') ?? 0;
+  // final isLogin = prefs.getBool('isLogin') ?? false;
+  // final tags = prefs.getStringList('tags') ?? [];
+
+  // print('用户名: $username, 年龄: $age, 已登录: $isLogin, 标签: $tags');
+}
+
+Future<void> saveData() async {
+  final prefs = await SharedPreferences.getInstance();
+  
+  // await prefs.setString('username', 'peter');
+  // await prefs.setInt('age', 25);
+  // await prefs.setBool('isLogin', true);
+  // await prefs.setDouble('score', 98.6);
+  // await prefs.setStringList('tags', ['flutter', 'dart']);
+}
 
   Future<void> _initHomeUrl() async {
     final url = await loadHistory();
-    
+    final prefs = await SharedPreferences.getInstance();
     setState(() {
+      _aiService = prefs.getString("ai")??"DeepSeek";
+      _dictionary = prefs.getString("dict")??"Bing.cn";
       _homeAsset = url;
     });
     // _controllers[0]?.loadUrl(urlRequest: URLRequest(url: WebUri(url)));
@@ -87,6 +114,7 @@ class _SimpleBrowserAppState extends State<SimpleBrowserApp> {
   void initState() {
     super.initState();
     print("initState");
+    
     // 启动异步任务
     _initHomeUrl();
   }
@@ -294,6 +322,29 @@ class _SimpleBrowserAppState extends State<SimpleBrowserApp> {
       ),
     );
   }
+void _showOfflineBanner() {
+  ScaffoldMessenger.of(context).showMaterialBanner(
+    MaterialBanner(
+      backgroundColor: Colors.grey.shade900, // 深灰背景
+      content: const Text(
+        '⚠️ 当前无网络连接',
+        style: TextStyle(color: Colors.white), // 白色文字
+      ),
+      leading: const Icon(Icons.wifi_off, color: Colors.white70), // 淡白色图标
+      actions: [
+        TextButton(
+          onPressed: () =>
+              ScaffoldMessenger.of(context).hideCurrentMaterialBanner(),
+          child: const Text(
+            '关闭',
+            style: TextStyle(color: Colors.white70), // 按钮白灰色文字
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 
   // ---------------- 设置页 ----------------
   void _showSettingsDialog(BuildContext context) {
@@ -345,8 +396,10 @@ class _SimpleBrowserAppState extends State<SimpleBrowserApp> {
                       .toList(),
                   onChanged: (val) {
                     if (val != null) {
-                      setState(() {
+                      setState(()async{
                         _aiService = val;
+                        final prefs = await SharedPreferences.getInstance();
+                        prefs.setString("ai",val);
                         _controllers[1]?.loadUrl(
                             urlRequest: URLRequest(url: WebUri(_aiUrls[val]!)));
                       });
@@ -363,7 +416,11 @@ class _SimpleBrowserAppState extends State<SimpleBrowserApp> {
                       .toList(),
                   onChanged: (val) {
                     if (val != null) {
-                      setState(() => _dictionary = val);
+                      setState(() async{
+                        _dictionary = val;
+                        final prefs = await SharedPreferences.getInstance();
+                        prefs.setString("dict",val);  
+                      });
                     }
                   },
                 ),
@@ -382,8 +439,18 @@ class _SimpleBrowserAppState extends State<SimpleBrowserApp> {
   }
 
   // ---------------- 搜索/网址加载 ----------------
-  void _loadFromSearch(String text) {
-    
+  void _loadFromSearch(String text) async{
+    if(text.startsWith("assets/web")){
+      try {
+      await _controllers[0]?.loadFile(assetFilePath: text);
+      // 可能会抛出异常的代码
+      } catch (e) {
+        _showOfflineBanner();
+        return;
+      }
+
+      return;
+    }
     String url = text.startsWith("http")
         ? text
         : "https://www.google.com/search?q=${Uri.encodeComponent(text)}";
@@ -394,8 +461,20 @@ class _SimpleBrowserAppState extends State<SimpleBrowserApp> {
     _controllers[0]?.loadUrl(urlRequest: URLRequest(url: WebUri(url)));
   }
 
+  Future<bool> _checkInternetAccess() async {
+    try {
+      final result = await InternetAddress.lookup('google.com');
+      return result.isNotEmpty && result[0].rawAddress.isNotEmpty;
+    } on SocketException {
+      return false;
+    }
+  }
   // ---------------- 打开 Chat 并复制选中文本 ----------------
   void _openChatAndCopy() async {
+    if(!await _checkInternetAccess()){
+      _showOfflineBanner();
+      return;
+    }
     if (_selectedText.isNotEmpty) {
       final msg = "请翻译：$_selectedText";
       await Clipboard.setData(ClipboardData(text: msg));
@@ -407,7 +486,12 @@ class _SimpleBrowserAppState extends State<SimpleBrowserApp> {
   }
 
   // ---------------- 打开词典 ----------------
-  void _openBingDictWithSelection() {
+  void _openBingDictWithSelection() async{
+    if(!await _checkInternetAccess()){
+      _showOfflineBanner();
+      return;
+    }
+   
     String text = _selectedText.isNotEmpty ? _selectedText : "example";
     final dictUrl = "${_dictUrls[_dictionary]}${Uri.encodeComponent(text)}";
     _controllers[2]?.loadUrl(urlRequest: URLRequest(url: WebUri(dictUrl)));
