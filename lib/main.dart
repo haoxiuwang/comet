@@ -5,11 +5,33 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'dart:io';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+import 'package:flutter_foreground_task/models/foreground_task_event_action.dart';
+
 String ai = "";
 String dict = "";
 void main() async {
  
   WidgetsFlutterBinding.ensureInitialized();
+  FlutterForegroundTask.init(
+    androidNotificationOptions: AndroidNotificationOptions(
+      channelId: 'music_channel',
+      channelName: 'Music Background',
+      channelDescription: 'Keep web audio playing',
+    ),
+    foregroundTaskOptions: ForegroundTaskOptions(
+      //  interval: 5000,               // 更新间隔（毫秒）
+      autoRunOnBoot: true,           // 开机自动启动
+      allowWakeLock: true,           // 保持 CPU 唤醒
+      eventAction: ForegroundTaskEventAction.repeat(5000), // 必填，自定义事件 Action
+    ),
+    iosNotificationOptions: const IOSNotificationOptions(
+      showNotification: true,
+      playSound: false,
+    ),
+
+  );
+
   final prefs = await SharedPreferences.getInstance();
   ai = prefs.getString("ai") ?? "DeepSeek";
   dict = prefs.getString("dict") ?? "Bing.cn";
@@ -60,6 +82,8 @@ class _SimpleBrowserAppState extends State<SimpleBrowserApp> {
     "Gemini": "https://gemini.google.com",
     "DeepSeek": "https://deepseek.com"
   };
+
+  bool _fab_left = true;
 
   final Map<String, String> _dictUrls = {
     "Bing.com": "https://www.bing.com/dict/search?q=",
@@ -185,11 +209,13 @@ Future<void> saveData() async {
               ? URLRequest(url: WebUri(urls[index]))
               : null,
           initialSettings: InAppWebViewSettings(
+            allowsInlineMediaPlayback: true,
             javaScriptEnabled: true,
             mediaPlaybackRequiresUserGesture: false,
             useHybridComposition: true,
             supportZoom: true,            
             allowFileAccess: true,
+            allowBackgroundAudioPlaying: true, 
             // allowContentAccess: true,
           ),
           onWebViewCreated: (controller) async {
@@ -202,11 +228,32 @@ Future<void> saveData() async {
                 callback: (args) {
                   final text = args.isNotEmpty ? args[0] : "";
                   if (text is String && text.isNotEmpty) {
-                    setState(() => _selectedText = text);
+                    setState(() => _selectedText = text.replaceAll("\r\n"," ").replaceAll("\n"," "));
                   }
                   return null;
                 },
               );
+              // 音乐播放 / 暂停监听
+              controller.addJavaScriptHandler(
+                handlerName: "onPlayAudio",
+                callback: (args) async {
+                  await FlutterForegroundTask.startService(
+                    notificationTitle: '播放中',
+                    notificationText: '音乐后台播放中...',
+                  );
+                  // setState(() => _selectedText = "flutter is successful!");
+                  return null;
+                },
+              );
+
+              controller.addJavaScriptHandler(
+                handlerName: "onPauseAudio",
+                callback: (args) async {
+                  await FlutterForegroundTask.stopService();
+                  return null;
+                },
+              );
+
             } else {
               await controller.loadUrl(
                   urlRequest: URLRequest(url: WebUri(urls[index])));
@@ -268,10 +315,14 @@ Future<void> saveData() async {
               // 左侧纵向浮动按钮
               Positioned(
                 top: 100,
-                left: 8,
+                left: _fab_left?8:null,
+                right: _fab_left?null:8,
                 child: Column(
                   children: [
                     GestureDetector(
+                      onDoubleTap: () {
+                        setState(()=>_fab_left = !_fab_left);
+                      },
                       onLongPress: () => _longPress(-1),
                       child:FloatingActionButton(
                       heroTag: "menu",
@@ -441,6 +492,7 @@ void _showOfflineBanner() {
   // ---------------- 搜索/网址加载 ----------------
   void _loadFromSearch(String text) async{
     if(text.startsWith("assets/web")){
+      print(text);
       try {
       await _controllers[0]?.loadFile(assetFilePath: text);
       // 可能会抛出异常的代码
